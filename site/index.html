@@ -799,6 +799,14 @@ body:not(.tab-uchet) #uchet { display: none; }
 #uchet .t-nap svg { display: block; }
 .t-sleep { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px; border-radius: inherit;
   background: color-mix(in srgb, var(--bg) 58%, transparent); -webkit-backdrop-filter: blur(1.5px) saturate(.6); backdrop-filter: blur(1.5px) saturate(.6); cursor: pointer; outline: none; }
+.t-pause { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px; border-radius: inherit; text-align: center;
+  background: color-mix(in srgb, var(--bg) 80%, #3b4cc0 20%); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); color: var(--text); font: 500 12px/1.35 var(--font-ui); cursor: default; }
+.t-pause .tp-ico { font-size: 34px; line-height: 1; }
+.t-pause.mini .tp-ico { font-size: 22px; }
+.t-pause.mini .tp-t { display: none; }
+.t-pause .tp-t { color: var(--muted); max-width: 260px; }
+.t-pause .tp-btn { margin-top: 4px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); font: 600 12px/1.3 var(--font-ui); cursor: pointer; }
+.t-pause .tp-btn:hover { border-color: var(--gold-line); color: var(--gold); }
 .t-sleep .t-cat { height: 122px; opacity: .9; transition: height .25s ease, opacity .2s ease; }
 .t-sleep .t-cat svg { display: block; height: 100%; width: auto; overflow: visible; }
 .t-sleep-tip { display: grid; gap: 3px; max-width: 100%; max-height: 0; overflow: hidden; opacity: 0; padding: 0 12px; border-radius: 12px; background: var(--tip-bg); color: var(--tip-fg);
@@ -1299,7 +1307,7 @@ body:not(.tab-uchet) #uchet { display: none; }
     </ul>
   </footer>
   <!-- номер версии: увеличивать при каждой новой версии калькулятора -->
-  <div class="app-ver" title="Номер версии калькулятора — по нему видно, что открыта свежая версия">Версия 93</div>
+  <div class="app-ver" title="Номер версии калькулятора — по нему видно, что открыта свежая версия">Версия 94</div>
 </div>
 
 <button type="button" class="dock" id="dock" hidden>
@@ -4881,6 +4889,28 @@ body:not(.tab-uchet) #uchet { display: none; }
       ]),
     ]);
   }
+  /* ─── Пауза 20 минут на Funded: после каждой записанной сделки счёт «спит» 20 минут; кнопка «Сбросить» снимает паузу ─── */
+  const PAUSE_GAP = 20 * 60000, PAUSE_KEY = 'gold-prop-bybit:pause-skip';
+  let pauseSkip = {};
+  try { pauseSkip = JSON.parse(localStorage.getItem(PAUSE_KEY) || '{}') || {}; } catch (e) {}
+  function pauseOf(a) {
+    if (finished(a) || a.stage !== 'funded') return null;
+    let last = null;
+    for (const t of a.trades) if (t.kind === 'trade' && t.stage === 'funded' && (!last || t.ts > last.ts)) last = t;
+    if (!last) return null;
+    const at = last.ts * 1000 + PAUSE_GAP;
+    return at > Date.now() && pauseSkip[a.id] !== last.id ? { at, tid: last.id } : null;
+  }
+  function pauseCover(a, p, mini) {
+    const skip = e => { e.stopPropagation(); pauseSkip[a.id] = p.tid; try { localStorage.setItem(PAUSE_KEY, JSON.stringify(pauseSkip)); } catch (x) {} render(); };
+    return el('div', { class: 't-pause' + (mini ? ' mini' : ''), onclick: e => e.stopPropagation() }, [
+      el('div', { class: 'tp-ico', text: '😴' }),
+      el('b', { text: 'Пауза между сделками' }),
+      el('span', { class: 't-alarm' }, ['⏳ ', el('b', { 'data-wake': p.at, 'data-pause': '1', text: wakeLeft(p.at - Date.now()) })]),
+      el('span', { class: 'tp-t', text: 'Funded: между сделками минимум 20 минут — пока лучше не торговать' }),
+      el('button', { class: 'tp-btn', type: 'button', text: 'Сбросить и открыть', onclick: skip }),
+    ]);
+  }
   readSleep();
   dropAwake();
   // Часы спящих котов (плитки учёта и мини-карточки калькулятора): раз в секунду — обратный отсчёт;
@@ -4888,6 +4918,7 @@ body:not(.tab-uchet) #uchet { display: none; }
   setInterval(() => {
     if (dropAwake()) return render();
     const now = Date.now();
+    if ([...document.querySelectorAll('[data-pause]')].some(n => +n.getAttribute('data-wake') <= now)) return render();
     document.querySelectorAll('[data-wake]').forEach(n => { const t = wakeLeft(+n.getAttribute('data-wake') - now); if (n.textContent !== t) n.textContent = t; });
   }, 1000);
   /* ─── Вторая сделка на Funded: у Funding Pips (1.5%) и FundedNext (1.5%) дневной стоп набирается за 2 сделки,
@@ -4976,7 +5007,7 @@ body:not(.tab-uchet) #uchet { display: none; }
         kv('Итог по счёту', signedC(s.result), toneC(s.result)),
       ]),
       isLive ? scale(a, s, true) : el('span', { class: 't-gap' }),
-      zz ? sleepCover(a, zz) : null,
+      zz ? sleepCover(a, zz) : isLive && pauseOf(a) ? pauseCover(a, pauseOf(a)) : null,
     ]);
   }
 
@@ -5459,7 +5490,7 @@ body:not(.tab-uchet) #uchet { display: none; }
       el('span', { class: 'm-bal', text: '$' + (a.size + s.balUsd).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') }),
       el('span', { class: 'm-row' }, [badge, el('span', { text: 'до порога ' + usdC(s.toFailUsd) })]),
       a.stage === 'funded' && a.onDemand && ['std', 'flex', 'fp1'].includes(a.model) ? odBadge() : null,
-      zz ? sleepCover(a, zz, true) : null,
+      zz ? sleepCover(a, zz, true) : pauseOf(a) ? pauseCover(a, pauseOf(a), true) : null,
     ]);
   }
   function odBadge() { const b = el('span', { class: 'm-demon', title: 'On Demand' }); b.innerHTML = DEMON_SVG; return b; }
