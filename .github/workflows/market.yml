@@ -1,0 +1,61 @@
+name: market
+# Каждые 5 минут: расписание золота с Bybit → market.json на сайте, предупреждение в Telegram.
+# Сайт (GitHub Pages) выкладывается при каждом обновлении кода и когда меняется расписание.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: market
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore state
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+      - name: Bybit + Telegram
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+        run: node scripts/market.mjs
+      - name: Save state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
+      - name: Schedule changed?
+        id: diff
+        run: |
+          live=$(curl -sf "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/market.json" | jq -c '.sessions' || echo none)
+          now=$(jq -c '.sessions' site/market.json)
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "$live" != "$now" ]; then echo "deploy=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/configure-pages@v5
+        if: steps.diff.outputs.deploy == '1'
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.diff.outputs.deploy == '1'
+        with:
+          path: site
+      - id: deploy
+        if: steps.diff.outputs.deploy == '1'
+        uses: actions/deploy-pages@v4
