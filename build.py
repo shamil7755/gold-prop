@@ -36,3 +36,15 @@ tail = '''
 '''
 (here / 'site' / 'index.html').write_text(head + body + tail, encoding='utf-8')
 print('site/index.html:', len(head + body + tail), 'bytes')
+
+# Версия для своего сервера (server/public): до калькулятора — sync.js (вход и данные пользователя с сервера)
+import shutil
+pub = here / 'server' / 'public'
+pub.mkdir(exist_ok=True)
+for f in ['market-core.js', 'market.js', 'sw.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png']:
+    shutil.copy(here / 'site' / f, pub / f)
+for f in ['sync.js', 'login.html']:
+    shutil.copy(here / 'server' / f, pub / f)
+shead = head.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<script src="sync.js"></script>', 1)
+(pub / 'index.html').write_text(shead + body + tail, encoding='utf-8')
+print('server/public/index.html готов')

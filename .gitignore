@@ -1,2 +1,5 @@
 state/
 site/market.json
+server/public/
+server/data/
+server/.env
